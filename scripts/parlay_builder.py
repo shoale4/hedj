@@ -44,6 +44,11 @@ from player_research import NFLVERSE, STATS, TEAM_ALIASES, load_box_scores, norm
 
 ROOT = Path(__file__).parent.parent
 PARLAYS = ROOT / "paper" / "parlays.csv"
+# Every leg the books price at card time, picked or not: checks whether the
+# books' fair is right on cheap long shots (the card went 0 for 27 in Nov 2026)
+LEG_LOG = ROOT / "paper" / "leg_log.csv"
+LEG_LOG_FIELDS = ["logged_at", "ticker", "event", "series", "player", "line", "game_start", "ask", "fair",
+                  "best_l17", "result"]
 KALSHI_BASE = "https://api.elections.kalshi.com/trade-api/v2"
 START_OFFSET = timedelta(hours=3)   # occurrence_datetime is the start + 3h
 
@@ -420,6 +425,47 @@ def log_card(card: list):
     print(f"\nLogged {len(card)} bets to {PARLAYS.relative_to(ROOT)}")
 
 
+def log_all_legs(legs: list):
+    """Append every priced leg once per (ticker, day)"""
+    old = list(csv.DictReader(open(LEG_LOG))) if LEG_LOG.exists() else []
+    now = datetime.now(timezone.utc)
+    seen = {(r["ticker"], r["logged_at"][:10]) for r in old}
+    new = [{"logged_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "ticker": l["ticker"], "event": "-".join(l["ticker"].split("-")[:2]),
+            "series": l["series"], "player": l["player"], "line": l["line"],
+            "game_start": l["start"].strftime("%Y-%m-%dT%H:%M:%SZ"), "ask": f"{l['ask']:.2f}", "fair": f"{l['fair']:.4f}",
+            "best_l17": f"{l['best']:.0f}", "result": ""}
+           for l in legs if (l["ticker"], f"{now:%Y-%m-%d}") not in seen]
+    with open(LEG_LOG, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=LEG_LOG_FIELDS, lineterminator="\n")
+        w.writeheader()
+        w.writerows(old + new)
+    print(f"Logged {len(new)} priced legs to paper/{LEG_LOG.name}", file=sys.stderr)
+
+
+def settle_leg_log() -> int:
+    """One Kalshi call per event (all its rungs) for legs whose games are over"""
+    if not LEG_LOG.exists():
+        return 0
+    rows = list(csv.DictReader(open(LEG_LOG)))
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=5)
+    events = {r["event"] for r in rows if not r["result"]
+              and datetime.fromisoformat(r["game_start"].replace("Z", "+00:00")) < cutoff}
+    results, done = {}, 0
+    for ev in events:
+        for m in get(f"/markets?event_ticker={ev}&limit=1000").get("markets", []):
+            if m.get("result") in ("yes", "no"):
+                results[m["ticker"]] = m["result"]
+    for r in rows:
+        if not r["result"] and r["ticker"] in results:
+            r["result"] = results[r["ticker"]]
+            done += 1
+    with open(LEG_LOG, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=LEG_LOG_FIELDS, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    return done
+
+
 def settle() -> int:
     rows, now, done = load_rows(), datetime.now(timezone.utc), 0
     for r in rows:
@@ -457,6 +503,7 @@ def main():
 
     if args.settle:
         print(f"{settle()} legs settled")
+        print(f"{settle_leg_log()} logged legs settled")
         return
     today = f"{datetime.now(timezone.utc):%Y%m%d}-"
     if not args.dry_run and any(r["parlay_id"].startswith(today) for r in load_rows()):
@@ -464,6 +511,8 @@ def main():
         print("Today's card is already built")
         return
     legs = match_legs(args.days, args.use_cache, Research())
+    if not args.dry_run:
+        log_all_legs(legs)
     print(f"{len(legs)} legs priced by the books", file=sys.stderr)
     # Fixed stakes: a thin week spends less instead of betting more per bet
     card = build_card(legs, args)
