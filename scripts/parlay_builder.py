@@ -33,9 +33,11 @@ import itertools
 import json
 import statistics
 import sys
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -121,9 +123,15 @@ def _f(v) -> float:
 
 
 def get(path: str) -> dict:
-    req = Request(f"{KALSHI_BASE}{path}", headers={"User-Agent": "hedj-parlays/1.0"})
-    with urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode())
+    for attempt in range(5):
+        req = Request(f"{KALSHI_BASE}{path}", headers={"User-Agent": "hedj-parlays/1.0"})
+        try:
+            with urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode())
+        except HTTPError as e:
+            if e.code != 429 or attempt == 4:
+                raise
+            time.sleep(1 + attempt)   # Kalshi rate limit: back off and retry
 
 # ---------------------------------------------------------------------------
 # Research
