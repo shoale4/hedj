@@ -42,7 +42,7 @@ export const MONTHLY_BUDGET = 100;
 
 export type Parlay = {
   id: string;
-  kind: "long shot" | "parlay" | "big swing";
+  kind: "value over" | "long shot" | "parlay" | "big swing";
   builtAt: Date;
   status: "open" | "won" | "lost";
   fair: number;
@@ -77,7 +77,7 @@ export async function loadParlays(): Promise<{ parlays: Parlay[]; error?: string
         p = {
           id: r.parlay_id,
           // Cards before Oct 29 logged parlays as "regular"
-          kind: r.kind === "big swing" || r.kind === "long shot" ? r.kind : "parlay",
+          kind: r.kind === "big swing" || r.kind === "long shot" || r.kind === "value over" ? r.kind : "parlay",
           builtAt: new Date(r.built_at),
           status,
           fair: Number(r.parlay_fair),

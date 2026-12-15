@@ -7,7 +7,7 @@ export const revalidate = 120;
 
 const american = (p: number) => `+${Math.round((1 / p - 1) * 100)}`;
 
-const KIND_LABEL = { "long shot": "Long shot", parlay: "Parlay", "big swing": "Big swing" } as const;
+const KIND_LABEL = { "value over": "Value over", "long shot": "Long shot", parlay: "Parlay", "big swing": "Big swing" } as const;
 
 function LegMark({ leg }: { leg: Leg }) {
   if (leg.result === "yes") return <span className="text-up">✓</span>;
@@ -33,10 +33,9 @@ export default async function ParlaysPage() {
       <div>
         <h1 className="text-2xl font-semibold">Parlays</h1>
         <p className="mt-1 max-w-prose text-sm text-muted">
-          Each week: long-shot single legs that the sportsbooks rate well above Kalshi’s price, plus a parlay and a big swing that
-          are only bought if Kalshi’s quote comes in at or under the max price. Ranked by recent form and matchup.
-          Placed bets show what you paid; the rest are scored as if bought at the max price.
-          Budget rule: about $20 a week. After four weeks in profit, raise it 25%; if a month loses the full budget, pause and review.
+          Each week since Dec 15 2026: about 8 overs priced 10–35¢ that the sportsbooks rate above Kalshi’s price, $2 each.
+          Paper only for now. Earlier cards (long shots and parlays) went 0 for 27 with real money in November.
+          Placed bets show what you paid; the rest are scored at the build-time price.
         </p>
       </div>
 

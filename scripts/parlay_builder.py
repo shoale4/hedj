@@ -339,6 +339,38 @@ def candidates(pool: list, sizes: tuple, fair_range: tuple, need_ev: bool = True
     return sorted(out, key=lambda c: -c[0])
 
 
+# Value overs (Dec 2026 rule). Leg log over two weekends (7,273 legs, 27 games):
+# overs at 10-35c where the books' fair is above Kalshi's ask returned +12% and
+# +8%; the long-shot rule above went 0 for 27 with real money in Nov 2026
+VALUE_ASK = (0.10, 0.35)
+VALUE_SLIPPAGE = 0.01      # buy up to 1c over the build-time ask
+
+
+def value_overs(legs: list, n: int) -> list:
+    """Overs at 10-35c the books rate above Kalshi's ask; biggest gap first,
+    one per player, at most two per game"""
+    ok = [{**l, "score": l["fair"] - l["ask"]} for l in legs
+          if VALUE_ASK[0] <= l["ask"] <= VALUE_ASK[1] and l["fair"] > l["ask"]]
+    out, per_game = [], defaultdict(int)
+    for l in best_rung(ok, lambda l: l["player"]):
+        if per_game[l["game"]] < 2:
+            out.append(l)
+            per_game[l["game"]] += 1
+        if len(out) == n:
+            break
+    return out
+
+
+def build_value_card(all_legs: list, args) -> list:
+    card = []
+    for l in value_overs(all_legs, args.value_picks):
+        cost = l["ask"] + scanner.taker_fee(l["ask"])
+        limit = l["ask"] + VALUE_SLIPPAGE
+        card.append(((l,), {"kind": "value over", "fair": l["fair"], "est_price": cost, "ev": l["fair"] / cost - 1,
+                            "max_price": limit + scanner.taker_fee(limit), "stack": False, "stake": args.value_stake}))
+    return card
+
+
 def build_card(all_legs: list, args) -> list:
     """Long-shot singles, then parlays (no shared legs) and optionally one 4-5
     leg big swing. Parlays are only bought if Kalshi's quote beats max_price"""
@@ -507,6 +539,10 @@ def main():
     ap.add_argument("--use-cache", action="store_true", help="reuse the last odds pull (0 credits)")
     ap.add_argument("--dry-run", action="store_true", help="print the card without logging it")
     ap.add_argument("--settle", action="store_true")
+    ap.add_argument("--rule", choices=["value", "longshot"], default="value",
+                    help="value: 10-35c overs the books rate above Kalshi (default); longshot: the Nov 2026 card")
+    ap.add_argument("--value-picks", type=int, default=8)
+    ap.add_argument("--value-stake", type=float, default=2)
     args = ap.parse_args()
 
     if args.settle:
@@ -523,8 +559,8 @@ def main():
         log_all_legs(legs)
     print(f"{len(legs)} legs priced by the books", file=sys.stderr)
     # Fixed stakes: a thin week spends less instead of betting more per bet
-    card = build_card(legs, args)
-    if not card:
+    card = build_value_card(legs, args) if args.rule == "value" else build_card(legs, args)
+    if not card and args.rule == "longshot":
         card = fallback_parlays(legs, args.top)
         if card:
             print("Nothing met the normal rules: thin-slate fallback picks")
